@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Marcador de Truco</title>
+<meta name="claude:search" content="Marcador interactivo de Truco Argentino a 30 puntos. Se anotan Envido y Truco para Nosotros y Ellos, con tantos en fósforos sobre paño verde.">
+<link href="https://fonts.googleapis.com/css2?family=Rye&family=Figtree:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--pano:#1f6b4a;--carta:#fbf8ee;--tinta:#1c241f;--linea:#cfc8b2;--oro:#f2bd3d;--rojo:#b83a2e;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--pano:#0f3727;--carta:#1d2a23;--tinta:#f1ecdc;--linea:#405147;color-scheme:dark}}
+:root[data-theme=dark]{--pano:#0f3727;--carta:#1d2a23;--tinta:#f1ecdc;--linea:#405147;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--pano);color:var(--tinta);font:500 16px Figtree,system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:12px;display:grid;gap:12px}
+h1,h2{font-family:Rye,Georgia,serif;font-weight:400;margin:0}
+h1{color:#fbf8ee;text-align:center;font-size:1.6rem}
+h2{font-size:1.15rem}
+section{background:var(--carta);border-radius:14px;padding:12px}
+.eq{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.eq section{text-align:center;padding:10px 6px}
+.num{font:400 clamp(4rem,20vw,7rem)/1.1 Rye,Georgia,serif}
+.barra{height:10px;border:1px solid var(--linea);border-radius:5px;background:linear-gradient(90deg,transparent 50%,var(--rojo) 50%,var(--rojo) calc(50% + 2px),transparent 0);position:relative;overflow:hidden}
+.barra i{position:absolute;inset:0 auto 0 0;background:var(--oro);opacity:.85}
+.fos{display:grid;justify-items:center;gap:6px;margin:10px 0;min-height:250px;align-content:start}
+.fos svg{width:34px;height:34px}
+.fos hr{width:70%;border:0;border-top:3px solid var(--rojo);margin:0}
+button{font:800 .95rem Figtree,system-ui,sans-serif;min-height:44px;padding:8px 12px;border-radius:10px;border:2px solid var(--linea);background:transparent;color:var(--tinta);cursor:pointer}
+button:hover{border-color:var(--oro)}
+button:focus-visible{outline:3px solid var(--oro);outline-offset:2px}
+button[aria-pressed=true],.ok{background:var(--oro);border-color:var(--oro);color:#1c241f}
+button:disabled{opacity:.35;cursor:default}
+.fila{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.fila>button{flex:1 1 100px}
+p{margin:10px 0 0;line-height:1.4}
+ol{margin:8px 0 0;padding-left:20px;max-height:160px;overflow:auto}
+select{font:inherit;padding:6px;max-width:100%;background:var(--carta);color:var(--tinta)}
+#fin{background:var(--oro);color:#1c241f;text-align:center}
+.eq section{min-width:0}
+input{width:100%;min-width:0;text-align:center;font:400 1.15rem Rye,Georgia,serif;background:transparent;color:var(--tinta);border:0;border-bottom:2px dashed var(--linea)}
+.barra.corta{background:none}
+main>.fila{margin:0}
+main>.fila button:not(.ok){color:#fff}
+#abrir,.mesa h1,.mesa .x,.mesa .c,.mesa .fos{display:none}
+.mesa #abrir{display:block}
+.mesa.cantos .c{display:block}
+.mesa .num{font-size:clamp(6rem,32vw,13rem)}
+</style>
+</head>
+<body>
+<main>
+<h1>Truco Argentino</h1>
+<div class="fila"><button id="mesa" class="ok">Modo mesa</button><button id="abrir" class="ok">Anotar canto</button></div>
+<section id="fin" hidden role="status"></section>
+<div class="eq" id="eq"></div>
+<section class="c"><h2>Envido</h2><div id="env"></div></section>
+<section class="c"><h2>Truco</h2><div id="tru"></div></section>
+<section class="x"><h2>Anotaciones</h2>
+<p><label>Partida a <select id="meta"><option value="30">30 puntos</option><option value="15">15 puntos</option></select></label> (se elige antes de anotar)</p>
+<ol id="hist"></ol>
+<p><label>Falta Envido con los dos en las malas:<br><select id="regla"><option value="partido">gana el partido</option><option value="malas">suma lo que le falta al puntero para 15</option></select></label></p>
+<div class="fila"><button id="undo">Deshacer</button><button id="nuevo">Partida nueva</button></div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id),esc=t=>String(t).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+let N;
+const V={E:['Envido',2],R:['Real Envido',3],F:['Falta Envido',0]};
+let S={p:[0,0],h:[],regla:'partido',meta:30,n:['Nosotros','Ellos']};
+try{const g=JSON.parse(localStorage.getItem('truco'));if(g&&g.p)S={...S,...g}}catch(e){}
+let cantos=[],resp='',truco=0,rtruco='',confirmar=false;
+const fin=()=>S.p.some(x=>x>=S.meta);
+function falta(g){
+  const max=Math.max(...S.p);
+  if(S.meta===15||max>15)return S.meta-max;
+  return S.regla==='partido'?30-S.p[g]:15-max||1;
+}
+function anotar(t,n,motivo){
+  if(fin())return;
+  const antes=[...S.p];
+  S.p[t]=Math.max(0,Math.min(S.meta,S.p[t]+n));
+  S.h.push({antes,txt:`${N[t]} ${n>0?'+':''}${n}: ${motivo}`});
+  cantos=[];resp='';truco=0;rtruco='';
+  document.body.classList.remove('cantos');
+  render();
+}
+function fosforos(n){
+  const l=['M6 6V30','M6 6H30','M30 6V30','M6 30H30','M7 29L29 7'];
+  const H=[[6,6],[30,6],[30,30],[6,30],[29,7]];
+  let h='';
+  for(let g=0;g<S.meta/5;g++){
+    const k=Math.max(0,Math.min(5,n-g*5));
+    if(g===3&&S.meta===30)h+='<hr>';
+    h+='<svg viewBox="0 0 36 36" aria-hidden="true">'+l.map((d,i)=>i<k
+      ?`<path d="${d}" stroke="#d9a45b" stroke-width="3.5"/><circle cx="${H[i][0]}" cy="${H[i][1]}" r="2.8" fill="#b83a2e"/>`
+      :'').join('')+'</svg>';
+  }
+  return h;
+}
+function btn(txt,fn,on,off){
+  const b=document.createElement('button');
+  b.textContent=txt;b.onclick=fn;b.disabled=!!off||fin();
+  if(on!==undefined)b.setAttribute('aria-pressed',on);
+  return b;
+}
+function fila(el,...bs){const d=document.createElement('div');d.className='fila';d.append(...bs);el.append(d)}
+function texto(el,t){const p=document.createElement('p');p.textContent=t;el.append(p)}
+function envido(){
+  const el=$('env');el.innerHTML='';
+  const cuenta=c=>cantos.filter(x=>x===c).length,cerrado=cantos.includes('F');
+  fila(el,...Object.keys(V).map(c=>btn('+ '+V[c][0],()=>{cantos.push(c);resp='';envido()},undefined,cerrado||(c!=='F'&&cuenta(c)>1)||(c==='E'&&cuenta('R')>0))));
+  if(!cantos.length)return texto(el,'Tocá los cantos en el orden en que se dijeron.');
+  texto(el,'Se cantó: '+cantos.map(c=>V[c][0]).join(' + '));
+  fila(el,btn('Borrar cantos',()=>{cantos=[];resp='';envido()}));
+  texto(el,'¿Qué respondió el rival?');
+  fila(el,...['Quiso','No quiso','Se fue al mazo'].map(r=>btn(r,()=>{resp=r;envido()},resp===r)));
+  if(!resp)return;
+  const suma=a=>a.reduce((s,c)=>s+V[c][1],0);
+  const no=suma(cantos.slice(0,-1))||1;
+  if(resp==='Quiso'){
+    texto(el,'¿Quién ganó el envido?');
+    fila(el,...[0,1].map(t=>{const n=cerrado?falta(t):suma(cantos);return btn(`${N[t]} (+${n})`,()=>anotar(t,n,cantos.map(c=>V[c][0]).join(' + ')+' querido'))}));
+  }else{
+    const mazo=resp==='Se fue al mazo',n=no+(mazo?1:0);
+    texto(el,'¿Quién hizo el último canto?'+(mazo?' Se suma 1 punto extra por la mano.':''));
+    fila(el,...[0,1].map(t=>btn(`${N[t]} (+${n})`,()=>anotar(t,n,mazo?'envido y rival al mazo':'envido no querido'))));
+  }
+}
+function trucoUI(){
+  const el=$('tru');el.innerHTML='';
+  const T=['Truco','Retruco','Vale Cuatro'];
+  fila(el,...T.map((n,i)=>btn(`${n} (${i+2})`,()=>{truco=i+1;rtruco='';trucoUI()},truco===i+1)));
+  if(!truco){
+    texto(el,'Mano sin Truco: vale 1 punto.');
+    return fila(el,...[0,1].map(t=>btn(`${N[t]} (+1)`,()=>anotar(t,1,'mano sin Truco'))));
+  }
+  texto(el,'¿Qué respondió el rival?');
+  fila(el,...['Quiso','No quiso','Se fue al mazo'].map(r=>btn(r,()=>{rtruco=r;trucoUI()},rtruco===r)));
+  if(!rtruco)return;
+  const q=rtruco==='Quiso',n=q?truco+1:truco;
+  texto(el,q?'¿Quién ganó la mano? Si alguien se va al mazo después de querer, gana el otro.':'¿Quién hizo el canto?');
+  fila(el,...[0,1].map(t=>btn(`${N[t]} (+${n})`,()=>anotar(t,n,T[truco-1]+(q?' querido':' no querido')))));
+}
+function render(){
+  N=S.n;
+  $('eq').innerHTML=S.p.map((p,t)=>`<section><input aria-label="Nombre del equipo ${t+1}" maxlength="14" value="${esc(N[t])}"><div class="num" aria-live="polite">${p}</div><div class="barra${S.meta===15?' corta':''}" role="progressbar" aria-valuenow="${p}" aria-valuemax="${S.meta}"><i style="width:${p*100/S.meta}%"></i></div><p>${S.meta===15?'F':p>15?'En las buenas, f':'En las malas, f'}altan ${S.meta-p}</p><div class="fos">${fosforos(p)}</div><div class="fila"></div></section>`).join('');
+  [...$('eq').children].forEach((s,t)=>{
+    const f=s.lastElementChild;
+    const menos=btn('−1',()=>anotar(t,-1,'corrección'),undefined,!S.p[t]);
+    menos.style.flex=f.style.flex='1';
+    f.append(menos,btn('+1',()=>anotar(t,1,'a mano')));
+    [...f.children].forEach(b=>b.style.flex='1');
+  });
+  $('eq').querySelectorAll('input').forEach((i,t)=>i.onchange=()=>{S.n[t]=i.value.trim()||['Nosotros','Ellos'][t];render()});
+  $('meta').value=S.meta;$('meta').disabled=S.h.length>0;
+  $('regla').disabled=S.meta===15;
+  envido();trucoUI();
+  $('fin').hidden=!fin();
+  $('fin').innerHTML=fin()?`<h2>¡Ganaron ${esc(N[S.p[0]>=S.meta?0:1])}!</h2><p>Tocá “Partida nueva” para la revancha, o “Deshacer” si hubo un error.</p>`:'';
+  $('hist').innerHTML=S.h.length?S.h.map(x=>`<li>${esc(x.txt)}</li>`).reverse().join(''):'Todavía no se anotó nada.';
+  $('hist').reversed=true;
+  $('undo').disabled=!S.h.length;
+  $('regla').value=S.regla;
+  try{localStorage.setItem('truco',JSON.stringify(S))}catch(e){}
+}
+$('undo').onclick=()=>{const u=S.h.pop();if(u)S.p=u.antes;render()};
+$('nuevo').onclick=()=>{
+  const b=$('nuevo');
+  if(!confirmar){confirmar=true;b.textContent='Confirmar: borrar todo';setTimeout(()=>{confirmar=false;b.textContent='Partida nueva'},3000);return}
+  confirmar=false;b.textContent='Partida nueva';S={...S,p:[0,0],h:[]};cantos=[];truco=0;resp=rtruco='';render();
+};
+$('meta').onchange=e=>{S.meta=+e.target.value;cantos=[];resp='';render()};
+$('mesa').onclick=()=>{const m=document.body.classList.toggle('mesa');document.body.classList.remove('cantos');$('mesa').textContent=m?'Salir del modo mesa':'Modo mesa'};
+$('abrir').onclick=()=>document.body.classList.toggle('cantos');
+$('regla').onchange=e=>{S.regla=e.target.value;render()};
+render();
+</script>
+</body>
+</html>
